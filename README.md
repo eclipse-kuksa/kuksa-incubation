@@ -20,6 +20,7 @@ is a strong interest in the component and active maintainers/contributors willin
 
 Component |  Content | Comment/Status
 ----------|----------|---------------
+[Android Automotive VHAL bridge](kuksa-android-vhal) | Prototype bridge between AAOS Vehicle HAL and KUKSA Databroker | Incubation prototype
 [HVAC Service](hvac_service) | Python service example
 [Seat Service](seat_service) | C++ service example
 [eCAL Provider](ecal2val) | Python provider for [eCAL](https://projects.eclipse.org/projects/automotive.ecal)

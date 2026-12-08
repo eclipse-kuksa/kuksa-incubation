@@ -1,0 +1,170 @@
+# Copyright (c) 2026 Contributors to the Eclipse Foundation
+#
+# See the NOTICE file(s) distributed with this work for additional
+# information regarding copyright ownership.
+#
+# This program and the accompanying materials are made available under the
+# terms of the Apache License 2.0 which is available at
+# https://www.apache.org/licenses/LICENSE-2.0
+#
+# SPDX-License-Identifier: Apache-2.0
+name: Android VHAL bridge
+
+on:
+  pull_request:
+    paths:
+      - 'kuksa-android-vhal/**'
+      - '.github/workflows/kuksa-android-vhal.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'kuksa-android-vhal/**'
+      - '.github/workflows/kuksa-android-vhal.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kuksa-android-vhal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Format
+        run: cargo fmt --check
+      - name: Test
+        run: cargo test --locked --lib --test cli --test databroker_helper
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+  databroker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kuksa-android-vhal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Test with Databroker 0.7.2
+        env:
+          KUKSA_ANDROID_VHAL_TEST_DATABROKER_IMAGE: ghcr.io/eclipse-kuksa/kuksa-databroker@sha256:27a134f15e3caf79156c72434123babb26e9b80bd5423434c85061d074f74658
+        run: |
+          endpoint=$(scripts/databroker.sh)
+          trap 'scripts/databroker.sh stop' EXIT
+          test -n "$endpoint"
+          KUKSA_ANDROID_VHAL_TEST_DATABROKER="$endpoint" cargo test --locked --test databroker -- --ignored
+
+  databroker-docker:
+    name: Databroker with Docker (0.7.2)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kuksa-android-vhal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Run live integration tests with Docker
+        env:
+          KUKSA_ANDROID_VHAL_TEST_CONTAINER_ENGINE: docker
+        run: |
+          endpoint=$(scripts/databroker.sh)
+          trap 'scripts/databroker.sh stop' EXIT
+          test -n "$endpoint"
+          KUKSA_ANDROID_VHAL_TEST_DATABROKER="$endpoint" cargo test --locked --test databroker -- --ignored
+
+  databroker-auth:
+    name: Databroker TLS and JWT (0.7.2)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kuksa-android-vhal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - name: Install test tools
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler openssl python3
+      - name: Build the TLS and JWT integration test
+        # The test script allows 60 s for the test itself, not for a cold build.
+        run: cargo test --locked --test databroker_auth --no-run
+      - name: Run TLS and JWT integration test
+        run: |
+          image=ghcr.io/eclipse-kuksa/kuksa-databroker@sha256:27a134f15e3caf79156c72434123babb26e9b80bd5423434c85061d074f74658
+          container=$(podman create "$image")
+          trap 'podman rm "$container" >/dev/null' EXIT
+          podman cp "$container:/app/databroker" "$RUNNER_TEMP/databroker"
+          podman cp "$container:/vss_release_6.0.json" "$RUNNER_TEMP/vss.json"
+          scripts/test-databroker-auth.sh "$RUNNER_TEMP/databroker" "$RUNNER_TEMP/vss.json"
+
+  container:
+    name: Container (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: kuksa-android-vhal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install protoc and the musl C compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler musl-tools
+      - name: Build static payload
+        env:
+          TARGET: ${{ matrix.target }}
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
+        run: cargo build --locked --release --target "$TARGET"
+      - name: Build and smoke-test the OCI image
+        run: |
+          podman build --build-arg TARGET=${{ matrix.target }} --tag vxvhal-ci --file Containerfile .
+          test "$(podman image inspect --format '{{.Config.User}}' vxvhal-ci)" = '65532:65532'
+          container=$(podman run --detach --network none vxvhal-ci)
+          trap 'podman logs "$container"; podman rm --force "$container" >/dev/null' EXIT
+          for attempt in {1..20}; do
+            test "$(podman inspect --format '{{.State.Running}}' "$container")" = true
+            if podman logs "$container" 2>&1 | grep -F 'vxvhal serving' >/dev/null; then
+              podman stop --time 5 "$container"
+              test "$(podman inspect --format '{{.State.ExitCode}}' "$container")" = 0
+              exit 0
+            fi
+            sleep 0.5
+          done
+          exit 1
+      - name: Reach the image on an address set at run time
+        run: |
+          # The image serves loopback by default; a deployment sets the address AAOS dials.
+          container=$(podman run --detach --env KUKSA_ANDROID_VHAL_LISTEN=0.0.0.0:9300 \
+            --publish 127.0.0.1::9300 vxvhal-ci)
+          trap 'podman logs "$container"; podman rm --force "$container" >/dev/null' EXIT
+          port=$(podman port "$container" 9300/tcp | head -n1 | cut -d: -f2)
+          # A published port accepts connections even when nothing serves behind it, so send the
+          # HTTP/2 preface and require the server's SETTINGS frame (frame type 0x04) in reply.
+          for attempt in {1..20}; do
+            frame=$(timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/$port
+              printf 'PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n' >&3
+              head -c 9 <&3 | od -An -tx1" 2>/dev/null || true)
+            if [ "$(echo $frame | awk '{print $4}')" = 04 ]; then
+              exit 0
+            fi
+            sleep 0.5
+          done
+          exit 1

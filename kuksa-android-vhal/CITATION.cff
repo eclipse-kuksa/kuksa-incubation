@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "vxvhal: a server for Android Automotive's gRPC Vehicle HAL, backed by VSS signals in an Eclipse Kuksa databroker"
+type: software
+authors:
+  - family-names: "Djaafri"
+    given-names: "Fouzi"
+    orcid: "https://orcid.org/0009-0004-7173-9344"
+repository-code: "https://github.com/vxedge/vxvhal"
+url: "https://vxedge.dev"
+version: "0.3.0"
+date-released: "2026-12-08"
+license: Apache-2.0
+keywords:
+  - android-automotive
+  - vehicle-hal
+  - vss
+  - eclipse-kuksa
+  - software-defined-vehicle
+  - testbed
+abstract: >-
+  vxvhal serves Android Automotive's gRPC Vehicle HAL (GRPCVehicleHardware's VehicleServer) from
+  COVESA VSS signals in an Eclipse Kuksa databroker, through a mapping of VSS path to AAOS property
+  and unit. It supports selected writable mappings and is not a vendor Vehicle HAL.

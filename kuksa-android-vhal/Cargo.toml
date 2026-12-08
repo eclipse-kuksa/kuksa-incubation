@@ -1,0 +1,37 @@
+[package]
+name = "vxvhal"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.99"
+license = "Apache-2.0"
+repository = "https://github.com/eclipse-kuksa/kuksa-incubation"
+description = "A server for Android Automotive's gRPC Vehicle HAL, backed by VSS signals in an Eclipse Kuksa databroker"
+publish = false
+
+[dependencies]
+tonic = { version = "0.14", features = ["tls-ring", "tls-webpki-roots"] }
+tonic-prost = "0.14"
+prost = "0.14"
+prost-types = "0.14"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "sync", "signal", "fs"] }
+tokio-stream = { version = "0.1", features = ["sync", "net"] }
+clap = { version = "4", features = ["derive", "env"] }
+clap_complete = "4"
+clap_mangen = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+tempfile = "3"
+
+[build-dependencies]
+tonic-prost-build = "0.14"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
