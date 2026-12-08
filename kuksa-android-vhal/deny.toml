@@ -1,0 +1,43 @@
+# cargo-deny configuration — supply-chain hygiene (advisories, licenses, sources).
+# Run locally: cargo deny check
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+# Keep the exception if the crate enters the evaluated graph; don't fail CI when it does not.
+unused-ignored-advisory = "allow"
+ignore = [
+    # unsafe-libyaml is unmaintained upstream: an informational advisory, not a vulnerability.
+    # It is reached only through serde_yaml_ng 0.10, the YAML parser vxvhal uses.
+    "RUSTSEC-2024-0449",
+]
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "MPL-2.0",
+    # webpki-roots: Mozilla root-CA bundle data,
+    # not code — CDLA-Permissive-2.0 is the correct license for that data.
+    "CDLA-Permissive-2.0",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# In-workspace path deps carry no version by design; only external wildcards are banned.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -1,0 +1,24 @@
+Notices for the KUKSA Android VHAL bridge
+
+This component is proposed for Eclipse KUKSA. See the repository root NOTICE.md
+for project notices and trademark information.
+
+The component is derived from vxvhal, developed as part of the vxedge project
+(https://github.com/vxedge/vxvhal). First-party vxvhal source in this
+contribution is Copyright 2026 Fouzi Djaafri.
+
+The component is provided under the Apache License, Version 2.0; see LICENSE.
+
+Third-party content
+
+proto/aosp/ contains Protocol Buffers definitions from the Android Open Source
+Project (https://android.googlesource.com/platform/hardware/interfaces),
+Copyright The Android Open Source Project, licensed under Apache-2.0.
+
+proto/kuksa/ contains Protocol Buffers definitions from Eclipse KUKSA
+(https://github.com/eclipse-kuksa/kuksa-proto), Copyright Contributors to the
+Eclipse Foundation, licensed under Apache-2.0. Source revisions and the
+documented AOSP file modifications are listed in proto/PROVENANCE.md.
+
+This component depends on Rust libraries including rustls and ring, which
+provide cryptographic functionality. Dependencies retain their own licenses.
