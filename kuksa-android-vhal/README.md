@@ -6,9 +6,9 @@ A server for Android Automotive's gRPC Vehicle HAL, backed by
 supported writable properties as actuation requests. A separate provider serves the actuator and
 publishes its current value.
 
-This incubation proposal is based on the vxvhal
-[v0.3.0 release](https://github.com/vxedge/vxvhal/releases/tag/v0.3.0), commit
-[`ee22dc53b181de58dd65aa4a9131d254adf6ac91`](https://github.com/vxedge/vxvhal/commit/ee22dc53b181de58dd65aa4a9131d254adf6ac91).
+This component is based on the vxvhal
+[v0.3.1 release](https://github.com/vxedge/vxvhal/releases/tag/v0.3.1), commit
+[`462adb05a1b736b3b4e25b9efecc8c76975eb48d`](https://github.com/vxedge/vxvhal/commit/462adb05a1b736b3b4e25b9efecc8c76975eb48d).
 The current Rust crate and executable retain the upstream name `vxvhal`. This is a
 prototype, not a production-ready Vehicle HAL. See `NOTICE` and
 `proto/PROVENANCE.md` for attribution and vendored interface pins.
@@ -36,7 +36,7 @@ sends them.
 
 | Call | Behavior |
 |---|---|
-| `GetAllPropertyConfig` | Every mapped property, with access from its mapping |
+| `GetAllPropertyConfig` | One configuration per mapped property, listing all its mapped areas with their access and range. Rows for the same property must share `type`, `change_mode`, sample rates and `config_array` |
 | `GetValues` | Reads the databroker now and converts; `NOT_AVAILABLE` until the signal has a value, `TRY_AGAIN` if a newer value was already streamed |
 | `StartPropertyValuesStream` | Converts databroker updates, with timestamps that only move forward; a slow reader may miss updates |
 | `Subscribe`, `Unsubscribe`, `UpdateSampleRate` | Accepted and recorded; updates are pushed as they arrive, the rate is not enforced |

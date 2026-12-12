@@ -23,7 +23,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 use tonic::{Request, Response, Status};
 
-use crate::mapping::{Access, Property};
+use crate::mapping::{Access, Property, prop_configs};
 use crate::pb::kuksa;
 use crate::pb::vhal::{self, vehicle_server_server::VehicleServer};
 use crate::signals::{SignalError, Signals};
@@ -174,8 +174,7 @@ impl VehicleServer for Vhal {
         &self,
         _: Request<()>,
     ) -> Result<Response<Self::GetAllPropertyConfigStream>, Status> {
-        let mut configs: Vec<_> = self.properties.values().map(Property::config).collect();
-        configs.sort_by_key(|c| c.prop);
+        let configs = prop_configs(self.properties.values());
         Ok(Response::new(Box::pin(tokio_stream::iter(
             configs.into_iter().map(Ok),
         ))))
@@ -667,6 +666,27 @@ mod actuation_tests {
 mod subscription_tests {
     use super::{Signals, Vhal, vhal, vhal::vehicle_server_server::VehicleServer};
     use crate::mapping::Mapping;
+    use tokio_stream::StreamExt;
+
+    #[tokio::test]
+    async fn areas_of_one_property_are_sent_as_one_config() {
+        let mapping = Mapping::parse(
+            "properties:\n  - {name: Left, prop: 123, area: 1, vss: A, type: float, change_mode: on_change}\n  - {name: Right, prop: 123, area: 2, vss: B, type: float, change_mode: on_change}",
+        )
+        .unwrap();
+        let signals = Signals::new("http://127.0.0.1:55555", &mapping.properties).unwrap();
+        let service = Vhal::new(mapping.index(), signals);
+        let configs: Vec<_> = service
+            .get_all_property_config(tonic::Request::new(()))
+            .await
+            .unwrap()
+            .into_inner()
+            .collect()
+            .await;
+        assert_eq!(configs.len(), 1);
+        let areas = &configs[0].as_ref().unwrap().area_configs;
+        assert_eq!(areas.iter().map(|a| a.area_id).collect::<Vec<_>>(), [1, 2]);
+    }
 
     #[tokio::test]
     async fn empty_areas_subscribe_to_all_mapped_areas() {

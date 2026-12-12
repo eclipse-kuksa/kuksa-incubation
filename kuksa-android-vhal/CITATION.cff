@@ -8,8 +8,8 @@ authors:
     orcid: "https://orcid.org/0009-0004-7173-9344"
 repository-code: "https://github.com/vxedge/vxvhal"
 url: "https://vxedge.dev"
-version: "0.3.0"
-date-released: "2026-12-08"
+version: "0.3.1"
+date-released: "2026-12-12"
 license: Apache-2.0
 keywords:
   - android-automotive
