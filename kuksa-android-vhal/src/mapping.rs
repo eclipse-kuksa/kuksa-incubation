@@ -119,6 +119,10 @@ pub enum MappingError {
     #[error("mapping has two rows for property {prop:#x} area {area}")]
     Duplicate { prop: i32, area: i32 },
     #[error(
+        "mapping row {name}: rows for property {prop:#x} must share type, change_mode, sample rates and config_array"
+    )]
+    AreaMismatch { name: String, prop: i32 },
+    #[error(
         "mapping row {name}: a continuous property needs 0 < min_sample_rate <= max_sample_rate"
     )]
     SampleRate { name: String },
@@ -149,11 +153,19 @@ impl Mapping {
             source,
         })?;
         let mut seen = std::collections::HashSet::new();
+        let mut first_rows: HashMap<i32, &Property> = HashMap::new();
         for p in &m.properties {
             if !seen.insert((p.prop, p.area)) {
                 return Err(MappingError::Duplicate {
                     prop: p.prop,
                     area: p.area,
+                });
+            }
+            let first = *first_rows.entry(p.prop).or_insert(p);
+            if !p.same_property_config(first) {
+                return Err(MappingError::AreaMismatch {
+                    name: p.name.clone(),
+                    prop: p.prop,
                 });
             }
             match (p.min_float, p.max_float, p.float_step) {
@@ -205,8 +217,41 @@ impl Mapping {
     }
 }
 
+/// The configurations AAOS reads at boot: one per property, with every mapped area, in
+/// property and area order.
+pub fn prop_configs<'a>(
+    properties: impl IntoIterator<Item = &'a Property>,
+) -> Vec<vhal::VehiclePropConfig> {
+    let mut rows: Vec<_> = properties.into_iter().collect();
+    rows.sort_by_key(|p| (p.prop, p.area));
+    let mut configs: Vec<vhal::VehiclePropConfig> = Vec::new();
+    for row in rows {
+        let config = row.config();
+        match configs.last_mut() {
+            Some(last) if last.prop == config.prop => {
+                // AOSP wants the access common to all areas here; each area keeps its own.
+                if row.access == Access::Read {
+                    last.access = config.access;
+                }
+                last.area_configs.extend(config.area_configs);
+            }
+            _ => configs.push(config),
+        }
+    }
+    configs
+}
+
 impl Property {
-    /// The `VehiclePropConfig` AAOS reads at boot.
+    /// Whether the fields AAOS holds once per property, not per area, match `other`.
+    fn same_property_config(&self, other: &Self) -> bool {
+        self.value_type == other.value_type
+            && self.change_mode == other.change_mode
+            && self.min_sample_rate == other.min_sample_rate
+            && self.max_sample_rate == other.max_sample_rate
+            && self.config_array == other.config_array
+    }
+
+    /// The `VehiclePropConfig` for this row's area alone; see [`prop_configs`].
     pub fn config(&self) -> vhal::VehiclePropConfig {
         let change_mode = match self.change_mode {
             ChangeMode::Static => vhal::VehiclePropertyChangeMode::Static,
@@ -582,6 +627,76 @@ mod tests {
             Mapping::parse(text),
             Err(MappingError::Duplicate { prop: 1, area: 0 })
         ));
+    }
+
+    #[test]
+    fn areas_of_one_property_share_one_config() {
+        let mapping = Mapping::parse(
+            "properties:
+  - {name: Other, prop: 2, vss: C, type: float, change_mode: on_change}
+  - {name: Right, prop: 1, area: 4, vss: B, type: float, access: read_write, change_mode: on_change, min_float: 18, max_float: 26, float_step: 1}
+  - {name: Left, prop: 1, area: 1, vss: A, type: float, access: read_write, change_mode: on_change, min_float: 16, max_float: 28, float_step: 1}",
+        )
+        .unwrap();
+        let configs = prop_configs(&mapping.properties);
+        assert_eq!(configs.iter().map(|c| c.prop).collect::<Vec<_>>(), [1, 2]);
+        let areas: Vec<_> = configs[0]
+            .area_configs
+            .iter()
+            .map(|a| (a.area_id, a.min_float_value, a.max_float_value))
+            .collect();
+        assert_eq!(areas, [(1, 16.0, 28.0), (4, 18.0, 26.0)]);
+        assert_eq!(
+            configs[0].access,
+            vhal::VehiclePropertyAccess::ReadWrite as i32
+        );
+        assert_eq!(configs[1].area_configs.len(), 1);
+    }
+
+    #[test]
+    fn a_property_with_a_read_only_area_is_read_only_overall() {
+        let read = vhal::VehiclePropertyAccess::Read as i32;
+        let read_write = vhal::VehiclePropertyAccess::ReadWrite as i32;
+        for (left, right, expected) in [
+            ("read", "read_write", [read, read_write]),
+            ("read_write", "read", [read_write, read]),
+        ] {
+            let mapping = Mapping::parse(&format!(
+                "properties:
+  - {{name: Left, prop: 1, area: 1, vss: A, type: float, access: {left}, change_mode: on_change}}
+  - {{name: Right, prop: 1, area: 4, vss: B, type: float, access: {right}, change_mode: on_change}}"
+            ))
+            .unwrap();
+            let configs = prop_configs(&mapping.properties);
+            assert_eq!(configs.len(), 1);
+            assert_eq!(configs[0].access, read);
+            let areas: Vec<_> = configs[0].area_configs.iter().map(|a| a.access).collect();
+            assert_eq!(areas, expected);
+        }
+    }
+
+    #[test]
+    fn areas_of_one_property_cannot_disagree_on_property_fields() {
+        for right in [
+            "type: int32, change_mode: continuous, min_sample_rate: 1, max_sample_rate: 10",
+            "type: float, change_mode: on_change, min_sample_rate: 1, max_sample_rate: 10",
+            "type: float, change_mode: continuous, min_sample_rate: 2, max_sample_rate: 10",
+            "type: float, change_mode: continuous, min_sample_rate: 1, max_sample_rate: 5",
+            "type: float, change_mode: continuous, min_sample_rate: 1, max_sample_rate: 10, config_array: [1]",
+        ] {
+            let text = format!(
+                "properties:
+  - {{name: Left, prop: 1, area: 1, vss: A, type: float, change_mode: continuous, min_sample_rate: 1, max_sample_rate: 10}}
+  - {{name: Right, prop: 1, area: 4, vss: B, {right}}}"
+            );
+            assert!(
+                matches!(
+                    Mapping::parse(&text),
+                    Err(MappingError::AreaMismatch { prop: 1, .. })
+                ),
+                "{right}"
+            );
+        }
     }
 
     #[test]

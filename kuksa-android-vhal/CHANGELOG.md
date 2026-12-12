@@ -6,6 +6,17 @@ All notable changes to this repo are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-12
+
+### Fixed
+
+- `GetAllPropertyConfig` sends one configuration per property with all its mapped areas.
+  A property mapped to several areas was sent as several configurations with one area each,
+  and AAOS kept only one of them, so the other areas could not be read or written.
+  Its property-level access is `READ` when any area is read-only, as AOSP requires.
+- A mapping whose rows for one property disagree on `type`, `change_mode`, sample rates or
+  `config_array` is refused at startup. AAOS holds these once per property.
+
 ## [0.3.0] - 2026-12-08
 
 ### Changed
@@ -92,7 +103,8 @@ First release: the read path from a Kuksa databroker to an AAOS 26Q2 guest's Veh
   mapping, listening on `:9300` and reading the databroker at `127.0.0.1:55555`; the image the vxparts part
   `svc/signal/app/vxvhal` publishes.
 
-[Unreleased]: https://github.com/vxedge/vxvhal/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/vxedge/vxvhal/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/vxedge/vxvhal/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/vxedge/vxvhal/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/vxedge/vxvhal/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/vxedge/vxvhal/compare/v0.1.0...v0.1.1
